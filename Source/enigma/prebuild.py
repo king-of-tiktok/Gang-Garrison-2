@@ -5,10 +5,11 @@ Stopgap for ENIGMA bugs, so the repo source stays the untouched GM8 game.
 Every change happens on a copy, in this order:
 
 1. patches/*.patch: hand-written changes (menu actions without
-   execute_string, plugins disabled, ...), marked TODO(enigma) or
-   PLUGINS(disabled) in the patched code.
+   execute_string, plugins disabled, kill cam, ...), marked TODO(enigma) or
+   PLUGINS(disabled) in the patched code; patches/android/*.patch too with
+   --android (16:9 view, gamepad controls). Patches use GG2's own names.
 2. rewrites: renames (char, fct_ bindings, headless helpers).
-3. PATCHES: small edits that match rewritten text.
+3. generated scripts: GM8 compat, native bindings or stubs.
 
 ENIGMA's own bugs are fixed in the jaasonw/enigma-dev fork (gg2-fixes).
 
@@ -252,61 +253,7 @@ HEADLESS_HELPERS = {
     ),
 }
 
-# Platform differences for ENIGMA (Linux) builds, applied to the build copy:
-# (file, old text, new text). Each must match exactly once.
 PATCH_DIR = Path(__file__).resolve().parent / "patches"
-
-# Edits applied after the rewrites, so they match rewritten names (fct_).
-PATCHES = [
-    (
-        "Scripts/Client/ClientBeginStep.gml",
-        "switch(fct_read_ubyte(global.serverSocket)) {",
-        'packetType = fct_read_ubyte(global.serverSocket); '
-        'GG2DLL_log_message("Received server packet " + '
-        'string(packetType)); switch(packetType) {',
-    ),
-    (
-        "Scripts/Serialization/deserializeState.gml",
-        "    with(MovingPlatform)\n        event_user(11);\n}",
-        "    with(MovingPlatform)\n        event_user(11);\n}\n"
-        'if(argument0 == 8) GG2DLL_log_message("FULL after players");',
-    ),
-    (
-        "Scripts/Serialization/deserializeState.gml",
-        "    deserialize(IntelligenceBlue);",
-        "    deserialize(IntelligenceBlue);\n"
-        '    GG2DLL_log_message("FULL after intel");',
-    ),
-    (
-        "Scripts/Serialization/deserializeState.gml",
-        "    with (HUD)\n        event_user(13);\n    \n    // read in",
-        "    with (HUD)\n        event_user(13);\n"
-        '    GG2DLL_log_message("FULL after HUD");\n'
-        "    \n    // read in",
-    ),
-    (
-        "Scripts/Serialization/deserializeState.gml",
-        "        global.classlimits[a] = fct_read_ubyte(global.tempBuffer);",
-        "        global.classlimits[a] = fct_read_ubyte(global.tempBuffer);\n"
-        '    GG2DLL_log_message("FULL complete");',
-    ),
-    (
-        "Scripts/Client/ClientBeginStep.gml",
-        'promptRestartOrQuit("The Server sent unexpected data.");',
-        'GG2DLL_log_message("Unexpected server packet " + '
-        'string(packetType)); '
-        'promptRestartOrQuit("The Server sent unexpected data (packet " + '
-        'string(packetType) + ").");',
-    ),
-    # The updater downloads the Windows release zip and unpacks it with 7za.exe;
-    # send Linux players to the releases page instead.
-    (
-        "Objects/Menus/Main Menu Elements/DevMessagePopup.events/"
-        "Mouse global left pressed.xml",
-        "room_goto(UpdaterRoom);",
-        'url_open("https://github.com/Gang-Garrison-2/Gang-Garrison-2/releases");',
-    ),
-]
 
 # GM8 strings have no escapes and may span lines.
 SKIP_RE = re.compile(r'//[^\n]*|/\*.*?\*/|"[^"]*"|\'[^\']*\'', re.S)
@@ -337,10 +284,14 @@ class Rewriter:
         return "".join(out)
 
 
-def apply_source_patches(out):
+def apply_source_patches(out, android):
     # The repo source stays identical to the GM8 game; every hand-written
-    # ENIGMA fix lives in patches/, applied in order to the build copy.
-    for patch in sorted(PATCH_DIR.glob("*.patch")):
+    # ENIGMA fix lives in patches/ (and patches/android/ for Android builds),
+    # applied in order to the build copy.
+    patches = sorted(PATCH_DIR.glob("*.patch"))
+    if android:
+        patches += sorted((PATCH_DIR / "android").glob("*.patch"))
+    for patch in patches:
         with patch.open("rb") as f:
             result = subprocess.run(
                 ["patch", "-s", "-p3", "--binary", "--forward",
@@ -349,260 +300,6 @@ def apply_source_patches(out):
             )
         if result.returncode:
             sys.exit(f"prebuild: {patch.name} does not apply; refresh it against Source/gg2")
-
-
-# Android builds: gamepad play on a handheld (Retroid-style twin-stick:
-# left stick moves and jumps on up, right stick aims, R2 fire, L2 special).
-# Buttons press GG2's own bound keys, so menus, Esc and rebinding keep working;
-# triggers fire and the right stick aims, replacing the mouse until it moves.
-GAMEPAD_INPUT = """// Twin-stick gamepad, added by prebuild.py for Android builds.
-var pad, i, held, keys, n, lx, ly, rx, ry, mag;
-pad = -1;
-for (i = 0; i < 4; i += 1)
-    if (gamepad_is_connected(i)) { pad = i; break; }
-if (pad < 0) {
-    global.gp_attack = false;
-    global.gp_special = false;
-    global.gp_attack_pressed = false;
-    global.gp_special_pressed = false;
-    global.gp_aiming = false;
-    gamepad_crosshair();
-    exit;
-}
-
-lx = gamepad_axis_value(pad, gp_axislh);
-ly = gamepad_axis_value(pad, gp_axislv);
-n = 0;
-// Left stick up jumps (like W), so both thumbs stay on the sticks; A jumps
-// too. Diagonals between 30 and 60 degrees run and jump at once.
-held[n] = gamepad_button_check(pad, gp_face1) || ly < -0.5;
-                                                   keys[n] = global.jump;        n += 1;
-held[n] = gamepad_button_check(pad, gp_face2);     keys[n] = global.taunt;       n += 1;
-held[n] = gamepad_button_check(pad, gp_face3);     keys[n] = global.medic;       n += 1;
-held[n] = gamepad_button_check(pad, gp_face4);     keys[n] = global.drop;        n += 1;
-held[n] = gamepad_button_check(pad, gp_shoulderl); keys[n] = global.chat1;       n += 1;
-held[n] = gamepad_button_check(pad, gp_shoulderr); keys[n] = global.chat2;       n += 1;
-held[n] = gamepad_button_check(pad, gp_padd);      keys[n] = global.chat3;       n += 1;
-held[n] = gamepad_button_check(pad, gp_padl);      keys[n] = global.changeTeam;  n += 1;
-held[n] = gamepad_button_check(pad, gp_padr);      keys[n] = global.changeClass; n += 1;
-held[n] = gamepad_button_check(pad, gp_start);     keys[n] = vk_escape;          n += 1;
-held[n] = gamepad_button_check(pad, gp_select);    keys[n] = global.showScores;  n += 1;
-held[n] = lx < -0.5;                               keys[n] = global.left;        n += 1;
-held[n] = lx > 0.5;                                keys[n] = global.right;       n += 1;
-held[n] = ly > 0.5;                                keys[n] = global.down;        n += 1;
-for (i = 0; i < n; i += 1) {
-    // Bindings to mouse buttons (MOUSE_LEFT/RIGHT) have no key to press.
-    if (held[i] != global.gp_held[i] && keys[i] < MOUSE_LEFT) {
-        if (held[i]) keyboard_key_press(keys[i]);
-        else keyboard_key_release(keys[i]);
-    }
-    global.gp_held[i] = held[i];
-}
-
-held[0] = gamepad_axis_value(pad, gp_shoulderrb) > 0.5;
-held[1] = gamepad_axis_value(pad, gp_shoulderlb) > 0.5;
-global.gp_attack_pressed = held[0] && !global.gp_attack;
-global.gp_special_pressed = held[1] && !global.gp_special;
-global.gp_attack = held[0];
-global.gp_special = held[1];
-
-// Right stick aims around the view centre (the player) at a fixed radius,
-// so the crosshair sits where the eye expects it; it keeps the last
-// direction when released. Touching the screen hands aim back to the mouse.
-rx = gamepad_axis_value(pad, gp_axisrh);
-ry = gamepad_axis_value(pad, gp_axisrv);
-mag = sqrt(rx * rx + ry * ry);
-if (mag > 0.25) {
-    global.gp_aimdx = rx / mag * GAMEPAD_AIM_RADIUS;
-    global.gp_aimdy = ry / mag * GAMEPAD_AIM_RADIUS;
-    global.gp_aiming = true;
-} else if (window_mouse_get_x() != global.gp_mousex || window_mouse_get_y() != global.gp_mousey) {
-    global.gp_aiming = false;
-}
-global.gp_mousex = window_mouse_get_x();
-global.gp_mousey = window_mouse_get_y();
-gamepad_crosshair();
-"""
-
-# GG2's crosshair is the cursor sprite, drawn at the mouse. While the stick
-# aims, hide it and let PlayerControl draw it at the aim point instead.
-GAMEPAD_CROSSHAIR = """var show;
-show = global.gp_aiming && !instance_exists(MenuController) && !instance_exists(DeathCam);
-if (show) {
-    if (cursor_sprite == CrosshairS) {
-        cursor_sprite = -1;
-        global.gp_crosshair = true;
-    }
-} else if (global.gp_crosshair) {
-    if (cursor_sprite == -1 && !instance_exists(DeathCam)) cursor_sprite = CrosshairS;
-    global.gp_crosshair = false;
-}
-"""
-
-GAMEPAD_CROSSHAIR_DRAW = """if (global.gp_crosshair)
-    draw_sprite(CrosshairS, 0, gamepad_aim_x(0), gamepad_aim_y(0));
-"""
-
-# Game pixels from the player; mid-range on GG2's 864x486 16:9 view.
-GAMEPAD_AIM_RADIUS = 120
-
-ANDROID_SCRIPTS = {
-    "gamepad_input": GAMEPAD_INPUT.replace("GAMEPAD_AIM_RADIUS", str(GAMEPAD_AIM_RADIUS)),
-    "gamepad_crosshair": GAMEPAD_CROSSHAIR,
-    "gamepad_aim_x": "if (global.gp_aiming) return view_xview[0] + view_wview[0]/2 + global.gp_aimdx;\nreturn argument0;\n",
-    "gamepad_aim_y": "if (global.gp_aiming) return view_yview[0] + view_hview[0]/2 + global.gp_aimdy;\nreturn argument0;\n",
-}
-
-PLAYER_CONTROL = "Objects/InGameElements/PlayerControl"
-BEGIN_STEP = PLAYER_CONTROL + ".events/Begin Step.xml"
-CHARACTER_END_STEP = "Objects/InGameElements/Character.events/End Step.xml"
-INPUTSTATE = "Scripts/Message Builders/ClientInputstate.gml"
-AIM_CENTER = "view_xview[0]+view_wview[0]/2, view_yview[0]+view_hview[0]/2, "
-
-ANDROID_PATCHES = [
-    # A handheld's screen is 16:9: default the in-game view to GG2's 16:9
-    # option (players can still pick another in Options).
-    (
-        "Scripts/Game/game_init.gml",
-        'global.resolutionkind = ini_read_real("Settings", "Resolution", 1);',
-        'global.resolutionkind = ini_read_real("Settings", "Resolution", 3);',
-    ),
-    # PlayerControl draws the gamepad crosshair, above every overlay like a cursor.
-    (
-        PLAYER_CONTROL + ".xml",
-        "<visible>false</visible>\n  <depth>0</depth>",
-        "<visible>true</visible>\n  <depth>-200000</depth>",
-    ),
-    # Before the menu check, so Start can close the in-game menu.
-    (
-        BEGIN_STEP,
-        '<argument kind="STRING">if(instance_exists(MenuController))',
-        '<argument kind="STRING">gamepad_input();\nif(instance_exists(MenuController))',
-    ),
-    (
-        BEGIN_STEP,
-        "            if(mouse_check_button_pressed(mb_right) and global.special == MOUSE_RIGHT)\n"
-        "                inputSpecial();\n",
-        "            if(mouse_check_button_pressed(mb_right) and global.special == MOUSE_RIGHT)\n"
-        "                inputSpecial();\n"
-        "            if(global.gp_attack) keybyte |= $10;\n"
-        "            if(global.gp_special) keybyte |= $08;\n"
-        "            if(global.gp_special_pressed) inputSpecial();\n",
-    ),
-    (
-        BEGIN_STEP,
-        "        if(mouse_check_button_pressed(mb_left))\n"
-        "            with (Spectator) event_user(7);\n",
-        "        if(mouse_check_button_pressed(mb_left) or global.gp_attack_pressed)\n"
-        "            with (Spectator) event_user(7);\n",
-    ),
-    (
-        BEGIN_STEP,
-        "        if(mouse_check_button_pressed(mb_right))\n"
-        "            with (Spectator) event_user(8);\n",
-        "        if(mouse_check_button_pressed(mb_right) or global.gp_special_pressed)\n"
-        "            with (Spectator) event_user(8);\n",
-    ),
-    (
-        INPUTSTATE,
-        "point_direction(" + AIM_CENTER + "mouse_x, mouse_y)",
-        "point_direction(" + AIM_CENTER + "gamepad_aim_x(mouse_x), gamepad_aim_y(mouse_y))",
-    ),
-    (
-        INPUTSTATE,
-        "point_distance(" + AIM_CENTER + "mouse_x, mouse_y)",
-        "point_distance(" + AIM_CENTER + "gamepad_aim_x(mouse_x), gamepad_aim_y(mouse_y))",
-    ),
-    # Sniper zoom pans the view toward the aim point.
-    (
-        CHARACTER_END_STEP,
-        "relxmouse = min(max(window_views_mouse_get_x()-view_xview[0]",
-        "relxmouse = min(max(gamepad_aim_x(window_views_mouse_get_x())-view_xview[0]",
-    ),
-    (
-        CHARACTER_END_STEP,
-        "relymouse = min(max(window_views_mouse_get_y()-view_yview[0]",
-        "relymouse = min(max(gamepad_aim_y(window_views_mouse_get_y())-view_yview[0]",
-    ),
-]
-
-
-# The kill cam assumed an 800x600 view (GG2's 4:3 option): centre and capture
-# the current view size instead, so 16:9 and other aspect options line up.
-DEATHCAM = "Objects/Overlays/DeathCam.events/"
-HALF_VIEW = "view_wview[0]/2", "view_hview[0]/2"
-PATCHES += [
-    (
-        DEATHCAM + "Draw.xml",
-        "view_xview+400,view_yview+300,zoom,zoom",
-        "view_xview+xsize/2,view_yview+ysize/2,zoom,zoom",
-    ),
-    *(
-        (DEATHCAM + "Alarm 0.xml", f"view_xview={who}.x-400;\n", f"view_xview={who}.x-{HALF_VIEW[0]};\n")
-        for who in ("killedby.sentry", "killedby.object")
-    ),
-    *(
-        (DEATHCAM + "Alarm 0.xml", f"view_yview={who}.y-300;\n", f"view_yview={who}.y-{HALF_VIEW[1]};\n")
-        for who in ("killedby.sentry", "killedby.object")
-    ),
-    (
-        DEATHCAM + "Alarm 0.xml",
-        "view_xview=killedby.lastKnownx-400;\n    view_yview=killedby.lastKnowny-300;",
-        f"view_xview=killedby.lastKnownx-{HALF_VIEW[0]};\n    view_yview=killedby.lastKnowny-{HALF_VIEW[1]};",
-    ),
-    (
-        DEATHCAM + "Alarm 0.xml",
-        "screen_save_part(tempfile,0,0,800,600);",
-        "screen_save_part(tempfile,0,0,view_wview[0],view_hview[0]);",
-    ),
-    (
-        DEATHCAM + "Alarm 0.xml",
-        "sprite_add(tempfile,1,0,0,400,300);",
-        f"sprite_add(tempfile,1,0,0,{HALF_VIEW[0]},{HALF_VIEW[1]});",
-    ),
-    (
-        DEATHCAM + "Alarm 0.xml",
-        "playsound(view_xview[0]+400,view_yview[0]+300,DeathCamSnd);",
-        f"playsound(view_xview[0]+{HALF_VIEW[0]},view_yview[0]+{HALF_VIEW[1]},DeathCamSnd);",
-    ),
-]
-
-
-def add_code_event(events_dir, filename, category, event_id, code):
-    """Write a GmkSplitter event file holding one Code action."""
-    events_dir.mkdir(exist_ok=True)
-    (events_dir / filename).write_text(
-        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
-        f'<event category="{category}" id="{event_id}">\n'
-        "  <actions>\n"
-        '    <action id="603" library="1">\n'
-        "      <!--action name: Code-->\n"
-        "      <kind>CODE</kind>\n"
-        "      <allowRelative>false</allowRelative>\n"
-        "      <question>false</question>\n"
-        "      <canApplyTo>true</canApplyTo>\n"
-        "      <actionType>CODE</actionType>\n"
-        "      <functionName/>\n"
-        "      <relative>false</relative>\n"
-        "      <not>false</not>\n"
-        "      <appliesTo>.self</appliesTo>\n"
-        "      <arguments>\n"
-        f'        <argument kind="STRING">{html.escape(code, quote=False)}</argument>\n'
-        "      </arguments>\n"
-        "    </action>\n"
-        "  </actions>\n"
-        "</event>\n",
-        encoding="utf-8",
-    )
-
-
-def apply_patches(out, patches):
-    for rel, old, new in patches:
-        path = out / rel
-        text = path.read_text(encoding="utf-8")
-        if text.count(old) != 1:
-            sys.exit(f"prebuild: patch for {rel} matched {text.count(old)} times")
-        path.write_text(text.replace(old, new), encoding="utf-8")
 
 
 def drop_scripts(out, names):
@@ -660,7 +357,7 @@ def main():
         help="add return-0 scripts for native extensions",
     )
     ap.add_argument("--headless", action="store_true", help="build for widgets None")
-    ap.add_argument("--android", action="store_true", help="apply ANDROID_PATCHES")
+    ap.add_argument("--android", action="store_true", help="also apply patches/android/")
     ap.add_argument(
         "--faucet-src",
         type=Path,
@@ -681,7 +378,7 @@ def main():
     if args.out.exists():
         shutil.rmtree(args.out)
     shutil.copytree(args.src, args.out)
-    apply_source_patches(args.out)
+    apply_source_patches(args.out, args.android)
 
     renames = {name: helper for name, (helper, _) in helpers.items()}
     renames.update({f: "fct_" + f for f in FAUCET})
@@ -702,14 +399,6 @@ def main():
         if new != original:
             f.write_text(new, encoding="utf-8")
 
-    apply_patches(args.out, PATCHES)
-    if args.android:
-        apply_patches(args.out, ANDROID_PATCHES)
-        add_script_group(args.out, "AndroidGamepad", ANDROID_SCRIPTS)
-        events = args.out / (PLAYER_CONTROL + ".events")
-        if (events / "Draw.xml").exists():
-            sys.exit("prebuild: PlayerControl already has a Draw event")
-        add_code_event(events, "Draw.xml", "DRAW", 0, GAMEPAD_CROSSHAIR_DRAW)
     drop_scripts(args.out, DROP_SCRIPTS)
     add_script_group(args.out, "EnigmaHelpers", dict(helpers.values()) | COMPAT)
     if args.native_ext:

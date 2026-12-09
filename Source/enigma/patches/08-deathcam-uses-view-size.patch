@@ -1,0 +1,65 @@
+fix(enigma): centre and capture the kill cam at the view size
+diff --git a/Source/gg2/Objects/Overlays/DeathCam.events/Alarm 0.xml b/Source/gg2/Objects/Overlays/DeathCam.events/Alarm 0.xml
+index 9118ffd..c7d45cb 100644
+--- a/Source/gg2/Objects/Overlays/DeathCam.events/Alarm 0.xml	
++++ b/Source/gg2/Objects/Overlays/DeathCam.events/Alarm 0.xml	
+@@ -21,24 +21,24 @@
+ 
+ if(lastDamageSource == DAMAGE_SOURCE_SENTRYTURRET and killedby.sentry)
+ {
+-    view_xview=killedby.sentry.x-400;
+-    view_yview=killedby.sentry.y-300;
++    view_xview=killedby.sentry.x-view_wview[0]/2;
++    view_yview=killedby.sentry.y-view_hview[0]/2;
+     hp=killedby.sentry.hp;
+     maxHp=killedby.sentry.maxHp;
+     killmessage = "You were killed by the autogun of";
+ }
+ else if(killedby.object != -1)
+ {
+-    view_xview=killedby.object.x-400;
+-    view_yview=killedby.object.y-300;
++    view_xview=killedby.object.x-view_wview[0]/2;
++    view_yview=killedby.object.y-view_hview[0]/2;
+     hp=killedby.object.hp;
+     maxHp=killedby.object.maxHp;
+     killmessage = "You were killed by";
+ }
+ else
+ {
+-    view_xview=killedby.lastKnownx-400;
+-    view_yview=killedby.lastKnowny-300;
++    view_xview=killedby.lastKnownx-view_wview[0]/2;
++    view_yview=killedby.lastKnowny-view_hview[0]/2;
+     hp=0;
+     maxHp=0;
+     killmessage = "You were killed by the late";
+@@ -49,12 +49,12 @@ screen_redraw();
+ var tempfile;
+ tempfile = temp_directory + "/deathcam.png";
+ if !file_exists(tempfile)
+-    screen_save_part(tempfile,0,0,800,600);
+-DeathCamS=sprite_add(tempfile,1,0,0,400,300);
++    screen_save_part(tempfile,0,0,view_wview[0],view_hview[0]);
++DeathCamS=sprite_add(tempfile,1,0,0,view_wview[0]/2,view_hview[0]/2);
+ file_delete(tempfile);
+ 
+ zooming=true;
+-playsound(view_xview[0]+400,view_yview[0]+300,DeathCamSnd);
++playsound(view_xview[0]+view_wview[0]/2,view_yview[0]+view_hview[0]/2,DeathCamSnd);
+ </argument>
+       </arguments>
+     </action>
+diff --git a/Source/gg2/Objects/Overlays/DeathCam.events/Draw.xml b/Source/gg2/Objects/Overlays/DeathCam.events/Draw.xml
+index 12b459f..899fb4b 100644
+--- a/Source/gg2/Objects/Overlays/DeathCam.events/Draw.xml
++++ b/Source/gg2/Objects/Overlays/DeathCam.events/Draw.xml
+@@ -23,7 +23,7 @@ if DeathCamS==-1 exit;
+ if zooming==true{
+     if zoom &lt; 2 zoom += 0.1 * global.delta_factor;
+ }
+-draw_sprite_ext(DeathCamS,0,view_xview+400,view_yview+300,zoom,zoom,0,c_white,1);
++draw_sprite_ext(DeathCamS,0,view_xview+xsize/2,view_yview+ysize/2,zoom,zoom,0,c_white,1);
+ draw_rectangle_color(view_xview,view_yview,view_xview+xsize,view_yview+100,c_black,c_black,c_black,c_black,0);
+ draw_rectangle_color(view_xview,view_yview+ysize-100,view_xview+xsize,view_yview+ysize,c_black,c_black,c_black,c_black,0);
+ draw_set_halign(fa_center);

@@ -1,0 +1,54 @@
+debug(enigma): log server packet types and full-update stages
+diff --git a/Source/gg2/Scripts/Client/ClientBeginStep.gml b/Source/gg2/Scripts/Client/ClientBeginStep.gml
+index 62d865c..301c76f 100644
+--- a/Source/gg2/Scripts/Client/ClientBeginStep.gml
++++ b/Source/gg2/Scripts/Client/ClientBeginStep.gml
+@@ -36,7 +36,7 @@ if(downloadingMap)
+ roomchange = false;
+ do {
+     if(tcp_receive(global.serverSocket,1)) {
+-        switch(read_ubyte(global.serverSocket)) {
++        packetType = read_ubyte(global.serverSocket); GG2DLL_log_message("Received server packet " + string(packetType)); switch(packetType) {
+         case HELLO:
+             gotServerHello = true;
+             global.joinedServerName = receivestring(global.serverSocket, 1);
+@@ -652,7 +652,7 @@ do {
+             break;
+ 
+         default:
+-            promptRestartOrQuit("The Server sent unexpected data.");
++            GG2DLL_log_message("Unexpected server packet " + string(packetType)); promptRestartOrQuit("The Server sent unexpected data (packet " + string(packetType) + ").");
+             exit;
+         }
+     } else {
+diff --git a/Source/gg2/Scripts/Serialization/deserializeState.gml b/Source/gg2/Scripts/Serialization/deserializeState.gml
+index 072849a..5f2ed3e 100644
+--- a/Source/gg2/Scripts/Serialization/deserializeState.gml
++++ b/Source/gg2/Scripts/Serialization/deserializeState.gml
+@@ -23,10 +23,12 @@ if(argument0 != CAPS_UPDATE) {
+     with(MovingPlatform)
+         event_user(11);
+ }
++if(argument0 == 8) GG2DLL_log_message("FULL after players");
+ 
+ if(argument0 == FULL_UPDATE) {
+     deserialize(IntelligenceRed);
+     deserialize(IntelligenceBlue);
++    GG2DLL_log_message("FULL after intel");
+     
+     receiveCompleteMessage(global.serverSocket,4,global.tempBuffer);
+     global.caplimit = read_ubyte(global.tempBuffer);
+@@ -37,11 +39,13 @@ if(argument0 == FULL_UPDATE) {
+          
+     with (HUD)
+         event_user(13);
++    GG2DLL_log_message("FULL after HUD");
+     
+     // read in 
+     receiveCompleteMessage(global.serverSocket, 10, global.tempBuffer);
+     for (a = 0; a < 10; a +=1 )
+         global.classlimits[a] = read_ubyte(global.tempBuffer);
++    GG2DLL_log_message("FULL complete");
+ }
+ 
+ if(argument0 == CAPS_UPDATE) {

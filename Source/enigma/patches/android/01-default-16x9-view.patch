@@ -1,0 +1,14 @@
+feat(enigma): default the in-game view to 16:9 on Android
+diff --git a/Source/gg2/Scripts/Game/game_init.gml b/Source/gg2/Scripts/Game/game_init.gml
+index ae6904a..ccafae6 100644
+--- a/Source/gg2/Scripts/Game/game_init.gml
++++ b/Source/gg2/Scripts/Game/game_init.gml
+@@ -116,7 +116,7 @@
+     global.backgroundURL = ini_read_string("Background", "BackgroundURL", "");
+     global.backgroundShowVersion = ini_read_real("Background", "BackgroundShowVersion", true);
+     
+-    global.resolutionkind = ini_read_real("Settings", "Resolution", 1);
++    global.resolutionkind = ini_read_real("Settings", "Resolution", 3);
+     global.frameratekind = ini_read_real("Settings", "Framerate", 0);
+     if(global.frameratekind == 1)
+         global.game_fps = 60;

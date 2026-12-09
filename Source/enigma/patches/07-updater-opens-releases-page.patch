@@ -1,0 +1,14 @@
+fix(enigma): send players to the releases page instead of the 7za updater
+diff --git a/Source/gg2/Objects/Menus/Main Menu Elements/DevMessagePopup.events/Mouse global left pressed.xml b/Source/gg2/Objects/Menus/Main Menu Elements/DevMessagePopup.events/Mouse global left pressed.xml
+index 851d1bc..ec64689 100644
+--- a/Source/gg2/Objects/Menus/Main Menu Elements/DevMessagePopup.events/Mouse global left pressed.xml	
++++ b/Source/gg2/Objects/Menus/Main Menu Elements/DevMessagePopup.events/Mouse global left pressed.xml	
+@@ -16,7 +16,7 @@
+         <argument kind="STRING">if (updating)
+ {
+     if (button_x1 &lt;= mouse_x &amp;&amp; mouse_x &lt;= button_x2 &amp;&amp; button_y1 &lt;= mouse_y &amp;&amp; mouse_y &lt;= button_y2)
+-        room_goto(UpdaterRoom);
++        url_open("https://github.com/Gang-Garrison-2/Gang-Garrison-2/releases");
+ }
+ </argument>
+       </arguments>
