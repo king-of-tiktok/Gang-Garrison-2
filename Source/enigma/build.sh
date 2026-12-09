@@ -23,7 +23,7 @@ if [[ ! -f "$GMKSPLIT" ]]; then
   unzip -qo "$HERE/build-tools/gmksplit.zip" -d "$HERE/build-tools"
 fi
 
-mode=(-j"$(nproc)")
+mode=(-j"$(getconf _NPROCESSORS_ONLN)")
 game_mode=Compile # emake's default is Debug: -g, no -O, DEBUG_MODE checks
 FAUCET_SRC="${FAUCET_SRC:-$HOME/github/Faucet-Networking-Extension}" # modern-boost branch
 prebuild_flags=(--stub-extensions --faucet-src "$FAUCET_SRC") # stubs: UPnP only
@@ -42,6 +42,14 @@ case "$(uname -s)" in
     faucet_libs=(-lboost_thread-mt -lws2_32 -lmswsock -liphlpapi)
     gg2dll_flags=(-DGG2DLL_EXPORTS)
     extensions=${extensions%,RegistrySpoof} # Win32 has the real registry
+    ;;
+  Darwin)
+    lib_ext=.dylib
+    systems=(-p SDL -g OpenGL1 -a OpenAL -w Cocoa -x clang)
+    faucet_libs=(-lboost_thread)
+    # alure 1.2 is built from source into ~/.local; libffi is keg-only in Homebrew.
+    export CPATH=/opt/homebrew/include:/opt/homebrew/opt/libffi/include:$HOME/.local/include
+    export LIBRARY_PATH=/opt/homebrew/lib:/opt/homebrew/opt/libffi/lib:$HOME/.local/lib
     ;;
 esac
 prebuild_flags+=(--lib-ext "$lib_ext")
@@ -89,7 +97,7 @@ done
 # GG2DLL as a shared library next to the game (loaded with external_define).
 GG2DLL_SRC="$HERE/../../Extensions/GG2DLL/GG2DLL"
 cc -O2 -fPIC -c "$GG2DLL_SRC/md5.c" -o "$TOOLCHAIN_LIB/md5.o"
-"$REAL_GXX" -std=c++17 -O2 -fPIC -shared "${gg2dll_flags[@]}" -o "$WORK/libgg2dll$lib_ext" \
+"$REAL_GXX" -std=c++17 -O2 -fPIC -shared ${gg2dll_flags[@]+"${gg2dll_flags[@]}"} -o "$WORK/libgg2dll$lib_ext" \
   "$GG2DLL_SRC/GG2DLL.cpp" "$TOOLCHAIN_LIB/md5.o" -lpng -lz
 (cd "$HERE" && python3 test_prebuild.py >/dev/null && rm -rf __pycache__)
 python3 "$HERE/prebuild.py" "$SRC" "$WORK/src/gg2" "${prebuild_flags[@]}"
@@ -104,7 +112,7 @@ set +e
 status=${PIPESTATUS[0]}
 set -e
 # GM8 embeds Included Files; ENIGMA builds ship them next to the binary.
-find "$SRC/Included Files" -maxdepth 1 -type f ! -name '*.xml' -exec cp -t "$WORK" {} +
+find "$SRC/Included Files" -maxdepth 1 -type f ! -name '*.xml' -exec cp {} "$WORK" \;
 # game_init loads music from disk at startup.
 if [[ -z "${headless:-}" ]]; then cp -a "$HERE/../../Music" "$WORK/"; fi
 # Windows has no system copies of the MinGW runtime; ship the ones we link.
