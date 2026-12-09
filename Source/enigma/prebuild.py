@@ -13,7 +13,7 @@ Every change happens on a copy, in this order:
 ENIGMA's own bugs are fixed in the jaasonw/enigma-dev fork (gg2-fixes).
 
 Usage: prebuild.py <Source/gg2> <out dir> [--stub-extensions] [--headless]
-                   [--faucet-src <Faucet checkout>] [--native-ext <dir>]
+                   [--faucet-src <Faucet checkout>] [--native-ext <dir>] [--android]
 """
 
 import argparse
@@ -351,6 +351,186 @@ def apply_source_patches(out):
             sys.exit(f"prebuild: {patch.name} does not apply; refresh it against Source/gg2")
 
 
+# Android builds: gamepad play on a handheld (Retroid-style twin-stick).
+# Buttons press GG2's own bound keys, so menus, Esc and rebinding keep working;
+# triggers fire and the right stick aims, replacing the mouse until it moves.
+GAMEPAD_INPUT = """// Twin-stick gamepad, added by prebuild.py for Android builds.
+var pad, i, held, keys, n, lx, ly, rx, ry, mag, dist;
+pad = -1;
+for (i = 0; i < 4; i += 1)
+    if (gamepad_is_connected(i)) { pad = i; break; }
+if (pad < 0) {
+    global.gp_attack = false;
+    global.gp_special = false;
+    global.gp_attack_pressed = false;
+    global.gp_special_pressed = false;
+    exit;
+}
+
+lx = gamepad_axis_value(pad, gp_axislh);
+ly = gamepad_axis_value(pad, gp_axislv);
+n = 0;
+held[n] = gamepad_button_check(pad, gp_face1);     keys[n] = global.jump;        n += 1;
+held[n] = gamepad_button_check(pad, gp_face2);     keys[n] = global.taunt;       n += 1;
+held[n] = gamepad_button_check(pad, gp_face3);     keys[n] = global.medic;       n += 1;
+held[n] = gamepad_button_check(pad, gp_face4);     keys[n] = global.drop;        n += 1;
+held[n] = gamepad_button_check(pad, gp_shoulderl); keys[n] = global.chat1;       n += 1;
+held[n] = gamepad_button_check(pad, gp_shoulderr); keys[n] = global.chat2;       n += 1;
+held[n] = gamepad_button_check(pad, gp_padd);      keys[n] = global.chat3;       n += 1;
+held[n] = gamepad_button_check(pad, gp_padl);      keys[n] = global.changeTeam;  n += 1;
+held[n] = gamepad_button_check(pad, gp_padr);      keys[n] = global.changeClass; n += 1;
+held[n] = gamepad_button_check(pad, gp_start);     keys[n] = vk_escape;          n += 1;
+held[n] = gamepad_button_check(pad, gp_select);    keys[n] = global.showScores;  n += 1;
+held[n] = lx < -0.5;                               keys[n] = global.left;        n += 1;
+held[n] = lx > 0.5;                                keys[n] = global.right;       n += 1;
+held[n] = ly > 0.5;                                keys[n] = global.down;        n += 1;
+for (i = 0; i < n; i += 1) {
+    // Bindings to mouse buttons (MOUSE_LEFT/RIGHT) have no key to press.
+    if (held[i] != global.gp_held[i] && keys[i] < MOUSE_LEFT) {
+        if (held[i]) keyboard_key_press(keys[i]);
+        else keyboard_key_release(keys[i]);
+    }
+    global.gp_held[i] = held[i];
+}
+
+held[0] = gamepad_axis_value(pad, gp_shoulderrb) > 0.5;
+held[1] = gamepad_axis_value(pad, gp_shoulderlb) > 0.5;
+global.gp_attack_pressed = held[0] && !global.gp_attack;
+global.gp_special_pressed = held[1] && !global.gp_special;
+global.gp_attack = held[0];
+global.gp_special = held[1];
+
+// Right stick aims around the view centre and keeps the last direction
+// when released; touching the screen hands aim back to the mouse.
+rx = gamepad_axis_value(pad, gp_axisrh);
+ry = gamepad_axis_value(pad, gp_axisrv);
+mag = sqrt(rx * rx + ry * ry);
+if (mag > 0.25) {
+    dist = 40 + 160 * min(mag, 1);
+    global.gp_aimdx = rx / mag * dist;
+    global.gp_aimdy = ry / mag * dist;
+    global.gp_aiming = true;
+} else if (window_mouse_get_x() != global.gp_mousex || window_mouse_get_y() != global.gp_mousey) {
+    global.gp_aiming = false;
+}
+global.gp_mousex = window_mouse_get_x();
+global.gp_mousey = window_mouse_get_y();
+"""
+
+ANDROID_SCRIPTS = {
+    "gamepad_input": GAMEPAD_INPUT,
+    "gamepad_aim_x": "if (global.gp_aiming) return view_xview[0] + view_wview[0]/2 + global.gp_aimdx;\nreturn argument0;\n",
+    "gamepad_aim_y": "if (global.gp_aiming) return view_yview[0] + view_hview[0]/2 + global.gp_aimdy;\nreturn argument0;\n",
+}
+
+BEGIN_STEP = "Objects/InGameElements/PlayerControl.events/Begin Step.xml"
+CHARACTER_END_STEP = "Objects/InGameElements/Character.events/End Step.xml"
+INPUTSTATE = "Scripts/Message Builders/ClientInputstate.gml"
+AIM_CENTER = "view_xview[0]+view_wview[0]/2, view_yview[0]+view_hview[0]/2, "
+
+ANDROID_PATCHES = [
+    # A handheld's screen is 16:9: default the in-game view to GG2's 16:9
+    # option (players can still pick another in Options).
+    (
+        "Scripts/Game/game_init.gml",
+        'global.resolutionkind = ini_read_real("Settings", "Resolution", 1);',
+        'global.resolutionkind = ini_read_real("Settings", "Resolution", 3);',
+    ),
+    # Before the menu check, so Start can close the in-game menu.
+    (
+        BEGIN_STEP,
+        '<argument kind="STRING">if(instance_exists(MenuController))',
+        '<argument kind="STRING">gamepad_input();\nif(instance_exists(MenuController))',
+    ),
+    (
+        BEGIN_STEP,
+        "            if(mouse_check_button_pressed(mb_right) and global.special == MOUSE_RIGHT)\n"
+        "                inputSpecial();\n",
+        "            if(mouse_check_button_pressed(mb_right) and global.special == MOUSE_RIGHT)\n"
+        "                inputSpecial();\n"
+        "            if(global.gp_attack) keybyte |= $10;\n"
+        "            if(global.gp_special) keybyte |= $08;\n"
+        "            if(global.gp_special_pressed) inputSpecial();\n",
+    ),
+    (
+        BEGIN_STEP,
+        "        if(mouse_check_button_pressed(mb_left))\n"
+        "            with (Spectator) event_user(7);\n",
+        "        if(mouse_check_button_pressed(mb_left) or global.gp_attack_pressed)\n"
+        "            with (Spectator) event_user(7);\n",
+    ),
+    (
+        BEGIN_STEP,
+        "        if(mouse_check_button_pressed(mb_right))\n"
+        "            with (Spectator) event_user(8);\n",
+        "        if(mouse_check_button_pressed(mb_right) or global.gp_special_pressed)\n"
+        "            with (Spectator) event_user(8);\n",
+    ),
+    (
+        INPUTSTATE,
+        "point_direction(" + AIM_CENTER + "mouse_x, mouse_y)",
+        "point_direction(" + AIM_CENTER + "gamepad_aim_x(mouse_x), gamepad_aim_y(mouse_y))",
+    ),
+    (
+        INPUTSTATE,
+        "point_distance(" + AIM_CENTER + "mouse_x, mouse_y)",
+        "point_distance(" + AIM_CENTER + "gamepad_aim_x(mouse_x), gamepad_aim_y(mouse_y))",
+    ),
+    # Sniper zoom pans the view toward the aim point.
+    (
+        CHARACTER_END_STEP,
+        "relxmouse = min(max(window_views_mouse_get_x()-view_xview[0]",
+        "relxmouse = min(max(gamepad_aim_x(window_views_mouse_get_x())-view_xview[0]",
+    ),
+    (
+        CHARACTER_END_STEP,
+        "relymouse = min(max(window_views_mouse_get_y()-view_yview[0]",
+        "relymouse = min(max(gamepad_aim_y(window_views_mouse_get_y())-view_yview[0]",
+    ),
+]
+
+
+# The kill cam assumed an 800x600 view (GG2's 4:3 option): centre and capture
+# the current view size instead, so 16:9 and other aspect options line up.
+DEATHCAM = "Objects/Overlays/DeathCam.events/"
+HALF_VIEW = "view_wview[0]/2", "view_hview[0]/2"
+PATCHES += [
+    (
+        DEATHCAM + "Draw.xml",
+        "view_xview+400,view_yview+300,zoom,zoom",
+        "view_xview+xsize/2,view_yview+ysize/2,zoom,zoom",
+    ),
+    *(
+        (DEATHCAM + "Alarm 0.xml", f"view_xview={who}.x-400;\n", f"view_xview={who}.x-{HALF_VIEW[0]};\n")
+        for who in ("killedby.sentry", "killedby.object")
+    ),
+    *(
+        (DEATHCAM + "Alarm 0.xml", f"view_yview={who}.y-300;\n", f"view_yview={who}.y-{HALF_VIEW[1]};\n")
+        for who in ("killedby.sentry", "killedby.object")
+    ),
+    (
+        DEATHCAM + "Alarm 0.xml",
+        "view_xview=killedby.lastKnownx-400;\n    view_yview=killedby.lastKnowny-300;",
+        f"view_xview=killedby.lastKnownx-{HALF_VIEW[0]};\n    view_yview=killedby.lastKnowny-{HALF_VIEW[1]};",
+    ),
+    (
+        DEATHCAM + "Alarm 0.xml",
+        "screen_save_part(tempfile,0,0,800,600);",
+        "screen_save_part(tempfile,0,0,view_wview[0],view_hview[0]);",
+    ),
+    (
+        DEATHCAM + "Alarm 0.xml",
+        "sprite_add(tempfile,1,0,0,400,300);",
+        f"sprite_add(tempfile,1,0,0,{HALF_VIEW[0]},{HALF_VIEW[1]});",
+    ),
+    (
+        DEATHCAM + "Alarm 0.xml",
+        "playsound(view_xview[0]+400,view_yview[0]+300,DeathCamSnd);",
+        f"playsound(view_xview[0]+{HALF_VIEW[0]},view_yview[0]+{HALF_VIEW[1]},DeathCamSnd);",
+    ),
+]
+
+
 def apply_patches(out, patches):
     for rel, old, new in patches:
         path = out / rel
@@ -415,6 +595,7 @@ def main():
         help="add return-0 scripts for native extensions",
     )
     ap.add_argument("--headless", action="store_true", help="build for widgets None")
+    ap.add_argument("--android", action="store_true", help="apply ANDROID_PATCHES")
     ap.add_argument(
         "--faucet-src",
         type=Path,
@@ -457,6 +638,9 @@ def main():
             f.write_text(new, encoding="utf-8")
 
     apply_patches(args.out, PATCHES)
+    if args.android:
+        apply_patches(args.out, ANDROID_PATCHES)
+        add_script_group(args.out, "AndroidGamepad", ANDROID_SCRIPTS)
     drop_scripts(args.out, DROP_SCRIPTS)
     add_script_group(args.out, "EnigmaHelpers", dict(helpers.values()) | COMPAT)
     if args.native_ext:

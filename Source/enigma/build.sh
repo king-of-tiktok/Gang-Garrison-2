@@ -71,7 +71,7 @@ for arg in "$@"; do
       # No external_define: Faucet and GG2DLL compile into the game as the
       # GG2Native extension (set up below).
       systems=(-x Android -p SDL -g OpenGLES2 -a SDL -w None)
-      prebuild_flags+=(--headless)
+      prebuild_flags+=(--headless --android)
       extensions=${extensions/,ExternalFuncs/},GG2Native
       mode+=(-m Compile) # Run mode would install through gradle
       unset CPATH LIBRARY_PATH # host headers must not reach the NDK
