@@ -13,7 +13,7 @@ Every change happens on a copy, in this order:
 ENIGMA's own bugs are fixed in the jaasonw/enigma-dev fork (gg2-fixes).
 
 Usage: prebuild.py <Source/gg2> <out dir> [--stub-extensions] [--headless]
-                   [--faucet-src <Faucet checkout>]
+                   [--faucet-src <Faucet checkout>] [--no-native]
 """
 
 import argparse
@@ -348,6 +348,11 @@ def main():
     )
     ap.add_argument("--lib-ext", default=".so", help="native library suffix (.dll on Windows)")
     ap.add_argument("--bench", action="store_true", help="add the gib benchmark (bench/*.gml)")
+    ap.add_argument(
+        "--no-native",
+        action="store_true",
+        help="stub GG2DLL instead of binding it (targets without external_define)",
+    )
     args = ap.parse_args()
     helpers = HEADLESS_HELPERS if args.headless else {}
 
@@ -378,7 +383,7 @@ def main():
     apply_patches(args.out, PATCHES)
     drop_scripts(args.out, DROP_SCRIPTS)
     add_script_group(args.out, "EnigmaHelpers", dict(helpers.values()) | COMPAT)
-    bindings = gg2dll_scripts(args.lib_ext)
+    bindings = {} if args.no_native else gg2dll_scripts(args.lib_ext)
     if args.faucet_src:
         bindings |= faucet_scripts(args.faucet_src, args.lib_ext)
     add_script_group(args.out, "NativeBindings", bindings)
@@ -389,6 +394,9 @@ def main():
         names = [n for n in ["fct_" + f for f in FAUCET] if n not in bindings]
         names += OTHER_EXTENSIONS
         stubs = dict.fromkeys(names, stub) | STUB_OVERRIDES
+        for gml, (_, ret, _) in GG2DLL_FUNCS.items():
+            if gml not in bindings:
+                stubs[gml] = 'return "";\n' if ret == "ty_string" else stub
         add_script_group(args.out, "ExtensionStubs", stubs)
 
 

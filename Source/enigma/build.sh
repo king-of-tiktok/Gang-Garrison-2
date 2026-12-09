@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build GG2 with ENIGMA: prebuild rewrite -> GmkSplitter -> emake.
-# Usage: build.sh [--codegen-only] [--headless] [--debug] [--bench]
+# Usage: build.sh [--codegen-only] [--headless] [--android] [--debug] [--bench]
 #   --bench      add the gib benchmark (bench/); run with -dedicated -map <map>
 #   --debug      unoptimized, with ENIGMA's debug checks (default: optimized)
 # Env:
@@ -9,6 +9,8 @@
 #   ENIGMA_ROOT  ENIGMA with emake built, from the jaasonw/enigma-dev gg2-fixes
 #                branch (default /opt/enigma-dev-git)
 #   WORK         build dir (default ./build under this directory)
+#   ANDROID_HOME Android SDK with an NDK (--android); ENIGMA_ROOT/android must
+#                hold the enigma-android project. Gradle needs JDK 17-21.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -63,6 +65,15 @@ for arg in "$@"; do
       prebuild_flags+=(--headless)
       headless=1
       ;;
+    --android)
+      # No libffi for external_define yet: GG2DLL and Faucet are stubbed.
+      systems=(-x Android -p SDL -g OpenGLES2 -a SDL -w None)
+      prebuild_flags=(--stub-extensions --headless --no-native)
+      extensions=${extensions/,ExternalFuncs/}
+      mode+=(-m Compile) # Run mode would install through gradle
+      unset CPATH LIBRARY_PATH # host headers must not reach the NDK
+      android=1
+      ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -79,42 +90,56 @@ rsync -a --delete --exclude /.git "$ENIGMA_ROOT/" "$ENGINE/"
 # GM8 compliance: draws without alpha use 1, like GM8 (4 = COMPL_GM8).
 echo "  compliance_mode: 4" >> "$ENGINE/emake-defaults.yaml"
 
-# Faucet Networking as a shared library next to the game.
-[[ -d "$FAUCET_SRC/faucet" ]] || { echo "set FAUCET_SRC to a Faucet-Networking-Extension checkout" >&2; exit 2; }
-mkdir -p "$TOOLCHAIN_LIB/faucet"
-FAUCET_ACCEPTOR="$TOOLCHAIN_LIB/CombinedTcpAcceptor.cpp"
-python3 "$HERE/toolchain/patch_faucet.py" \
-  "$FAUCET_SRC/faucet/tcp/CombinedTcpAcceptor.cpp" "$FAUCET_ACCEPTOR"
-for f in $(find "$FAUCET_SRC/faucet" -name '*.cpp'); do
-  o="$TOOLCHAIN_LIB/faucet/$(echo "${f#"$FAUCET_SRC/"}" | tr / _).o"
-  source="$f"
-  [[ "$f" != "$FAUCET_SRC/faucet/tcp/CombinedTcpAcceptor.cpp" ]] || source="$FAUCET_ACCEPTOR"
-  [[ "$o" -nt "$source" ]] || "$REAL_GXX" -std=c++17 -O2 -fPIC -I"$FAUCET_SRC" -I"$FAUCET_SRC/faucet/tcp" \
-    "${faucet_flags[@]}" -c "$source" -o "$o"
-done
-"$REAL_GXX" -shared -o "$WORK/libfaucetnet$lib_ext" "$TOOLCHAIN_LIB"/faucet/*.o "${faucet_libs[@]}"
+if [[ -z "${android:-}" ]]; then
+  # Faucet Networking as a shared library next to the game.
+  [[ -d "$FAUCET_SRC/faucet" ]] || { echo "set FAUCET_SRC to a Faucet-Networking-Extension checkout" >&2; exit 2; }
+  mkdir -p "$TOOLCHAIN_LIB/faucet"
+  FAUCET_ACCEPTOR="$TOOLCHAIN_LIB/CombinedTcpAcceptor.cpp"
+  python3 "$HERE/toolchain/patch_faucet.py" \
+    "$FAUCET_SRC/faucet/tcp/CombinedTcpAcceptor.cpp" "$FAUCET_ACCEPTOR"
+  for f in $(find "$FAUCET_SRC/faucet" -name '*.cpp'); do
+    o="$TOOLCHAIN_LIB/faucet/$(echo "${f#"$FAUCET_SRC/"}" | tr / _).o"
+    source="$f"
+    [[ "$f" != "$FAUCET_SRC/faucet/tcp/CombinedTcpAcceptor.cpp" ]] || source="$FAUCET_ACCEPTOR"
+    [[ "$o" -nt "$source" ]] || "$REAL_GXX" -std=c++17 -O2 -fPIC -I"$FAUCET_SRC" -I"$FAUCET_SRC/faucet/tcp" \
+      "${faucet_flags[@]}" -c "$source" -o "$o"
+  done
+  "$REAL_GXX" -shared -o "$WORK/libfaucetnet$lib_ext" "$TOOLCHAIN_LIB"/faucet/*.o "${faucet_libs[@]}"
 
-# GG2DLL as a shared library next to the game (loaded with external_define).
-GG2DLL_SRC="$HERE/../../Extensions/GG2DLL/GG2DLL"
-cc -O2 -fPIC -c "$GG2DLL_SRC/md5.c" -o "$TOOLCHAIN_LIB/md5.o"
-"$REAL_GXX" -std=c++17 -O2 -fPIC -shared ${gg2dll_flags[@]+"${gg2dll_flags[@]}"} -o "$WORK/libgg2dll$lib_ext" \
-  "$GG2DLL_SRC/GG2DLL.cpp" "$TOOLCHAIN_LIB/md5.o" -lpng -lz
+  # GG2DLL as a shared library next to the game (loaded with external_define).
+  GG2DLL_SRC="$HERE/../../Extensions/GG2DLL/GG2DLL"
+  cc -O2 -fPIC -c "$GG2DLL_SRC/md5.c" -o "$TOOLCHAIN_LIB/md5.o"
+  "$REAL_GXX" -std=c++17 -O2 -fPIC -shared ${gg2dll_flags[@]+"${gg2dll_flags[@]}"} -o "$WORK/libgg2dll$lib_ext" \
+    "$GG2DLL_SRC/GG2DLL.cpp" "$TOOLCHAIN_LIB/md5.o" -lpng -lz
+fi
 (cd "$HERE" && python3 test_prebuild.py >/dev/null && rm -rf __pycache__)
 python3 "$HERE/prebuild.py" "$SRC" "$WORK/src/gg2" "${prebuild_flags[@]}"
 rm -f "$WORK/gg2.gmk" # gmksplit won't overwrite
 (cd "$WORK/src" && java -jar "$GMKSPLIT" gg2 "$WORK/gg2.gmk" >/dev/null)
 
+out="$WORK/gg2"
+if [[ -n "${android:-}" ]]; then
+  out="$WORK/gg2.apk"
+  # ENIGMAActivity copies assets/files to the game's program_directory on install.
+  bundle="$ENGINE/android/enigma/src/main/assets/files"
+  mkdir -p "$bundle"
+  find "$SRC/Included Files" -maxdepth 1 -type f ! -name '*.xml' -exec cp {} "$bundle" \;
+  cp -a "$HERE/../../Music" "$bundle/"
+fi
+
 set +e
-(cd "$ENGINE" && ./emake "$WORK/gg2.gmk" -o "$WORK/gg2" -d "$WORK/obj/" -k "$WORK/codegen/" \
+(cd "$ENGINE" && ./emake "$WORK/gg2.gmk" -o "$out" -d "$WORK/obj/" -k "$WORK/codegen/" \
   "${systems[@]}" -c Precise -m "$game_mode" \
   -e "$extensions" \
   "${mode[@]}") 2>&1 | tee "$WORK/emake.log"
 status=${PIPESTATUS[0]}
 set -e
-# GM8 embeds Included Files; ENIGMA builds ship them next to the binary.
-find "$SRC/Included Files" -maxdepth 1 -type f ! -name '*.xml' -exec cp {} "$WORK" \;
-# game_init loads music from disk at startup.
-if [[ -z "${headless:-}" ]]; then cp -a "$HERE/../../Music" "$WORK/"; fi
+if [[ -z "${android:-}" ]]; then
+  # GM8 embeds Included Files; ENIGMA builds ship them next to the binary.
+  find "$SRC/Included Files" -maxdepth 1 -type f ! -name '*.xml' -exec cp {} "$WORK" \;
+  # game_init loads music from disk at startup.
+  if [[ -z "${headless:-}" ]]; then cp -a "$HERE/../../Music" "$WORK/"; fi
+fi
 # Windows has no system copies of the MinGW runtime; ship the ones we link.
 if [[ "$lib_ext" == .dll && -f "$WORK/gg2.exe" ]]; then
   ldd "$WORK/gg2.exe" "$WORK"/lib*.dll | awk '$3 ~ "^/mingw64/" {print $3}' | sort -u | xargs -r cp -t "$WORK"
