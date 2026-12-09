@@ -351,7 +351,8 @@ def apply_source_patches(out):
             sys.exit(f"prebuild: {patch.name} does not apply; refresh it against Source/gg2")
 
 
-# Android builds: gamepad play on a handheld (Retroid-style twin-stick).
+# Android builds: gamepad play on a handheld (Retroid-style twin-stick:
+# left stick moves and jumps on up, right stick aims, R2 fire, L2 special).
 # Buttons press GG2's own bound keys, so menus, Esc and rebinding keep working;
 # triggers fire and the right stick aims, replacing the mouse until it moves.
 GAMEPAD_INPUT = """// Twin-stick gamepad, added by prebuild.py for Android builds.
@@ -372,7 +373,10 @@ if (pad < 0) {
 lx = gamepad_axis_value(pad, gp_axislh);
 ly = gamepad_axis_value(pad, gp_axislv);
 n = 0;
-held[n] = gamepad_button_check(pad, gp_face1);     keys[n] = global.jump;        n += 1;
+// Left stick up jumps (like W), so both thumbs stay on the sticks; A jumps
+// too. Diagonals between 30 and 60 degrees run and jump at once.
+held[n] = gamepad_button_check(pad, gp_face1) || ly < -0.5;
+                                                   keys[n] = global.jump;        n += 1;
 held[n] = gamepad_button_check(pad, gp_face2);     keys[n] = global.taunt;       n += 1;
 held[n] = gamepad_button_check(pad, gp_face3);     keys[n] = global.medic;       n += 1;
 held[n] = gamepad_button_check(pad, gp_face4);     keys[n] = global.drop;        n += 1;
