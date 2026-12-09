@@ -355,7 +355,7 @@ def apply_source_patches(out):
 # Buttons press GG2's own bound keys, so menus, Esc and rebinding keep working;
 # triggers fire and the right stick aims, replacing the mouse until it moves.
 GAMEPAD_INPUT = """// Twin-stick gamepad, added by prebuild.py for Android builds.
-var pad, i, held, keys, n, lx, ly, rx, ry, mag, dist;
+var pad, i, held, keys, n, lx, ly, rx, ry, mag;
 pad = -1;
 for (i = 0; i < 4; i += 1)
     if (gamepad_is_connected(i)) { pad = i; break; }
@@ -364,6 +364,8 @@ if (pad < 0) {
     global.gp_special = false;
     global.gp_attack_pressed = false;
     global.gp_special_pressed = false;
+    global.gp_aiming = false;
+    gamepad_crosshair();
     exit;
 }
 
@@ -400,30 +402,55 @@ global.gp_special_pressed = held[1] && !global.gp_special;
 global.gp_attack = held[0];
 global.gp_special = held[1];
 
-// Right stick aims around the view centre and keeps the last direction
-// when released; touching the screen hands aim back to the mouse.
+// Right stick aims around the view centre (the player) at a fixed radius,
+// so the crosshair sits where the eye expects it; it keeps the last
+// direction when released. Touching the screen hands aim back to the mouse.
 rx = gamepad_axis_value(pad, gp_axisrh);
 ry = gamepad_axis_value(pad, gp_axisrv);
 mag = sqrt(rx * rx + ry * ry);
 if (mag > 0.25) {
-    dist = 40 + 160 * min(mag, 1);
-    global.gp_aimdx = rx / mag * dist;
-    global.gp_aimdy = ry / mag * dist;
+    global.gp_aimdx = rx / mag * GAMEPAD_AIM_RADIUS;
+    global.gp_aimdy = ry / mag * GAMEPAD_AIM_RADIUS;
     global.gp_aiming = true;
 } else if (window_mouse_get_x() != global.gp_mousex || window_mouse_get_y() != global.gp_mousey) {
     global.gp_aiming = false;
 }
 global.gp_mousex = window_mouse_get_x();
 global.gp_mousey = window_mouse_get_y();
+gamepad_crosshair();
 """
 
+# GG2's crosshair is the cursor sprite, drawn at the mouse. While the stick
+# aims, hide it and let PlayerControl draw it at the aim point instead.
+GAMEPAD_CROSSHAIR = """var show;
+show = global.gp_aiming && !instance_exists(MenuController) && !instance_exists(DeathCam);
+if (show) {
+    if (cursor_sprite == CrosshairS) {
+        cursor_sprite = -1;
+        global.gp_crosshair = true;
+    }
+} else if (global.gp_crosshair) {
+    if (cursor_sprite == -1 && !instance_exists(DeathCam)) cursor_sprite = CrosshairS;
+    global.gp_crosshair = false;
+}
+"""
+
+GAMEPAD_CROSSHAIR_DRAW = """if (global.gp_crosshair)
+    draw_sprite(CrosshairS, 0, gamepad_aim_x(0), gamepad_aim_y(0));
+"""
+
+# Game pixels from the player; mid-range on GG2's 864x486 16:9 view.
+GAMEPAD_AIM_RADIUS = 120
+
 ANDROID_SCRIPTS = {
-    "gamepad_input": GAMEPAD_INPUT,
+    "gamepad_input": GAMEPAD_INPUT.replace("GAMEPAD_AIM_RADIUS", str(GAMEPAD_AIM_RADIUS)),
+    "gamepad_crosshair": GAMEPAD_CROSSHAIR,
     "gamepad_aim_x": "if (global.gp_aiming) return view_xview[0] + view_wview[0]/2 + global.gp_aimdx;\nreturn argument0;\n",
     "gamepad_aim_y": "if (global.gp_aiming) return view_yview[0] + view_hview[0]/2 + global.gp_aimdy;\nreturn argument0;\n",
 }
 
-BEGIN_STEP = "Objects/InGameElements/PlayerControl.events/Begin Step.xml"
+PLAYER_CONTROL = "Objects/InGameElements/PlayerControl"
+BEGIN_STEP = PLAYER_CONTROL + ".events/Begin Step.xml"
 CHARACTER_END_STEP = "Objects/InGameElements/Character.events/End Step.xml"
 INPUTSTATE = "Scripts/Message Builders/ClientInputstate.gml"
 AIM_CENTER = "view_xview[0]+view_wview[0]/2, view_yview[0]+view_hview[0]/2, "
@@ -435,6 +462,12 @@ ANDROID_PATCHES = [
         "Scripts/Game/game_init.gml",
         'global.resolutionkind = ini_read_real("Settings", "Resolution", 1);',
         'global.resolutionkind = ini_read_real("Settings", "Resolution", 3);',
+    ),
+    # PlayerControl draws the gamepad crosshair, above every overlay like a cursor.
+    (
+        PLAYER_CONTROL + ".xml",
+        "<visible>false</visible>\n  <depth>0</depth>",
+        "<visible>true</visible>\n  <depth>-200000</depth>",
     ),
     # Before the menu check, so Start can close the in-game menu.
     (
@@ -529,6 +562,34 @@ PATCHES += [
         f"playsound(view_xview[0]+{HALF_VIEW[0]},view_yview[0]+{HALF_VIEW[1]},DeathCamSnd);",
     ),
 ]
+
+
+def add_code_event(events_dir, filename, category, event_id, code):
+    """Write a GmkSplitter event file holding one Code action."""
+    events_dir.mkdir(exist_ok=True)
+    (events_dir / filename).write_text(
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
+        f'<event category="{category}" id="{event_id}">\n'
+        "  <actions>\n"
+        '    <action id="603" library="1">\n'
+        "      <!--action name: Code-->\n"
+        "      <kind>CODE</kind>\n"
+        "      <allowRelative>false</allowRelative>\n"
+        "      <question>false</question>\n"
+        "      <canApplyTo>true</canApplyTo>\n"
+        "      <actionType>CODE</actionType>\n"
+        "      <functionName/>\n"
+        "      <relative>false</relative>\n"
+        "      <not>false</not>\n"
+        "      <appliesTo>.self</appliesTo>\n"
+        "      <arguments>\n"
+        f'        <argument kind="STRING">{html.escape(code, quote=False)}</argument>\n'
+        "      </arguments>\n"
+        "    </action>\n"
+        "  </actions>\n"
+        "</event>\n",
+        encoding="utf-8",
+    )
 
 
 def apply_patches(out, patches):
@@ -641,6 +702,10 @@ def main():
     if args.android:
         apply_patches(args.out, ANDROID_PATCHES)
         add_script_group(args.out, "AndroidGamepad", ANDROID_SCRIPTS)
+        events = args.out / (PLAYER_CONTROL + ".events")
+        if (events / "Draw.xml").exists():
+            sys.exit("prebuild: PlayerControl already has a Draw event")
+        add_code_event(events, "Draw.xml", "DRAW", 0, GAMEPAD_CROSSHAIR_DRAW)
     drop_scripts(args.out, DROP_SCRIPTS)
     add_script_group(args.out, "EnigmaHelpers", dict(helpers.values()) | COMPAT)
     if args.native_ext:
