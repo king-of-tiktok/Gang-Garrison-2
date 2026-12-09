@@ -11,6 +11,8 @@
 #   WORK         build dir (default ./build under this directory)
 #   ANDROID_HOME Android SDK with an NDK (--android); ENIGMA_ROOT/android must
 #                hold the enigma-android project. Gradle needs JDK 17-21.
+#   BOOST_INCLUDE directory holding boost/ headers for --android (default: found
+#                in Homebrew, /usr/local or /usr)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,7 +35,7 @@ systems=(-p xlib -g OpenGL1 -a OpenAL -w xlib) # dialogs via zenity/kdialog
 # Native libs: .so on Linux; .dll under MSYS2 MINGW64 on Windows.
 lib_ext=.so
 faucet_flags=('-D__declspec(x)=__attribute__((visibility("default")))')
-faucet_libs=(-lboost_thread -lpthread)
+faucet_libs=(-lpthread)
 gg2dll_flags=()
 extensions=Alarms,Paths,libpng,DataStructures,Timelines,ParticleSystems,IniFilesystem,ExternalFuncs,DateTime,RegistrySpoof
 case "$(uname -s)" in
@@ -41,14 +43,14 @@ case "$(uname -s)" in
     lib_ext=.dll
     systems=(-p Win32 -g OpenGL1 -a OpenAL -w Win32)
     faucet_flags=(-D_WIN32_WINNT=0x0601)
-    faucet_libs=(-lboost_thread-mt -lws2_32 -lmswsock -liphlpapi)
+    faucet_libs=(-lws2_32 -lmswsock -liphlpapi)
     gg2dll_flags=(-DGG2DLL_EXPORTS)
     extensions=${extensions%,RegistrySpoof} # Win32 has the real registry
     ;;
   Darwin)
     lib_ext=.dylib
     systems=(-p SDL -g OpenGL1 -a OpenAL -w Cocoa -x clang)
-    faucet_libs=(-lboost_thread)
+    faucet_libs=()
     # alure 1.2 is built from source into ~/.local; libffi is keg-only in Homebrew.
     export CPATH=/opt/homebrew/include:/opt/homebrew/opt/libffi/include:$HOME/.local/include
     export LIBRARY_PATH=/opt/homebrew/lib:/opt/homebrew/opt/libffi/lib:$HOME/.local/lib
@@ -66,10 +68,11 @@ for arg in "$@"; do
       headless=1
       ;;
     --android)
-      # No libffi for external_define yet: GG2DLL and Faucet are stubbed.
+      # No external_define: Faucet and GG2DLL compile into the game as the
+      # GG2Native extension (set up below).
       systems=(-x Android -p SDL -g OpenGLES2 -a SDL -w None)
-      prebuild_flags=(--stub-extensions --headless --no-native)
-      extensions=${extensions/,ExternalFuncs/}
+      prebuild_flags+=(--headless)
+      extensions=${extensions/,ExternalFuncs/},GG2Native
       mode+=(-m Compile) # Run mode would install through gradle
       unset CPATH LIBRARY_PATH # host headers must not reach the NDK
       android=1
@@ -90,24 +93,39 @@ rsync -a --delete --exclude /.git "$ENIGMA_ROOT/" "$ENGINE/"
 # GM8 compliance: draws without alpha use 1, like GM8 (4 = COMPL_GM8).
 echo "  compliance_mode: 4" >> "$ENGINE/emake-defaults.yaml"
 
-if [[ -z "${android:-}" ]]; then
+[[ -d "$FAUCET_SRC/faucet" ]] || { echo "set FAUCET_SRC to a Faucet-Networking-Extension checkout" >&2; exit 2; }
+FAUCET_PATCHED="$TOOLCHAIN_LIB/faucet-src"
+python3 "$HERE/toolchain/patch_faucet.py" "$FAUCET_SRC" "$FAUCET_PATCHED"
+GG2DLL_SRC="$HERE/../../Extensions/GG2DLL/GG2DLL"
+
+if [[ -n "${android:-}" ]]; then
+  # Faucet and GG2DLL sources plus prebuild's wrappers, built into libenigma.
+  native="$ENGINE/ENIGMAsystem/SHELL/Universal_System/Extensions/GG2Native"
+  mkdir -p "$native/gg2dll"
+  cp -a "$FAUCET_PATCHED/faucet" "$native/"
+  cp "$GG2DLL_SRC"/{GG2DLL.cpp,GG2DLL.h,stdafx.h,raii.hpp,md5.c,md5.h} "$native/gg2dll/"
+  cp "$HERE/toolchain/GG2Native"/* "$native/"
+  if [[ -z "${BOOST_INCLUDE:-}" ]]; then
+    for d in /opt/homebrew/include /usr/local/include /usr/include; do
+      [[ -f "$d/boost/version.hpp" ]] && BOOST_INCLUDE=$d && break
+    done
+  fi
+  [[ -f "${BOOST_INCLUDE:-}/boost/version.hpp" ]] || { echo "set BOOST_INCLUDE to a directory holding boost/" >&2; exit 2; }
+  # Only boost/, not the rest of the host's include directory.
+  mkdir -p "$native/include"
+  ln -sfn "$BOOST_INCLUDE/boost" "$native/include/boost"
+  prebuild_flags+=(--native-ext "$native")
+else
   # Faucet Networking as a shared library next to the game.
-  [[ -d "$FAUCET_SRC/faucet" ]] || { echo "set FAUCET_SRC to a Faucet-Networking-Extension checkout" >&2; exit 2; }
   mkdir -p "$TOOLCHAIN_LIB/faucet"
-  FAUCET_ACCEPTOR="$TOOLCHAIN_LIB/CombinedTcpAcceptor.cpp"
-  python3 "$HERE/toolchain/patch_faucet.py" \
-    "$FAUCET_SRC/faucet/tcp/CombinedTcpAcceptor.cpp" "$FAUCET_ACCEPTOR"
-  for f in $(find "$FAUCET_SRC/faucet" -name '*.cpp'); do
-    o="$TOOLCHAIN_LIB/faucet/$(echo "${f#"$FAUCET_SRC/"}" | tr / _).o"
-    source="$f"
-    [[ "$f" != "$FAUCET_SRC/faucet/tcp/CombinedTcpAcceptor.cpp" ]] || source="$FAUCET_ACCEPTOR"
-    [[ "$o" -nt "$source" ]] || "$REAL_GXX" -std=c++17 -O2 -fPIC -I"$FAUCET_SRC" -I"$FAUCET_SRC/faucet/tcp" \
-      "${faucet_flags[@]}" -c "$source" -o "$o"
+  for f in $(find "$FAUCET_PATCHED/faucet" -name '*.cpp'); do
+    o="$TOOLCHAIN_LIB/faucet/$(echo "${f#"$FAUCET_PATCHED/"}" | tr / _).o"
+    [[ "$o" -nt "$f" ]] || "$REAL_GXX" -std=c++17 -O2 -fPIC -I"$FAUCET_PATCHED" -I"$FAUCET_PATCHED/faucet/tcp" \
+      "${faucet_flags[@]}" -c "$f" -o "$o"
   done
-  "$REAL_GXX" -shared -o "$WORK/libfaucetnet$lib_ext" "$TOOLCHAIN_LIB"/faucet/*.o "${faucet_libs[@]}"
+  "$REAL_GXX" -shared -o "$WORK/libfaucetnet$lib_ext" "$TOOLCHAIN_LIB"/faucet/*.o ${faucet_libs[@]+"${faucet_libs[@]}"}
 
   # GG2DLL as a shared library next to the game (loaded with external_define).
-  GG2DLL_SRC="$HERE/../../Extensions/GG2DLL/GG2DLL"
   cc -O2 -fPIC -c "$GG2DLL_SRC/md5.c" -o "$TOOLCHAIN_LIB/md5.o"
   "$REAL_GXX" -std=c++17 -O2 -fPIC -shared ${gg2dll_flags[@]+"${gg2dll_flags[@]}"} -o "$WORK/libgg2dll$lib_ext" \
     "$GG2DLL_SRC/GG2DLL.cpp" "$TOOLCHAIN_LIB/md5.o" -lpng -lz

@@ -1,0 +1,10 @@
+%e-yaml
+---
+
+Name: GG2 Native
+Identifier: GG2Native
+Author: Gang Garrison 2
+Description: Faucet Networking and GG2DLL compiled into the game, for targets without external_define. build.sh assembles this directory.
+
+Depends: None
+Dependencies: None
