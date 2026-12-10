@@ -4,6 +4,8 @@
 - TCP listeners can rebind after a previous local game exits.
 - Threads and the per-thread string buffer use the C++ standard library, so
   no build links Boost.Thread (none exists for Android).
+- File functions read a backslash in paths as a separator, like ENIGMA and
+  GG2DLL: GG2 joins paths with backslashes (it was written for Windows).
 """
 
 import shutil
@@ -57,3 +59,22 @@ replace(dest / "Asio.cpp", "boost::thread *Asio::butler", "std::thread *Asio::bu
 if "getStringBuffer" in (dest / "GmStringBuffer.hpp").read_text():
     sys.exit("GmStringBuffer.hpp exports getStringBuffer; update the patch")
 (dest / "GmStringBuffer.cpp").write_text(GM_STRING_BUFFER)
+
+replace(
+    dest / "socketApi.cpp",
+    '#define DLLEXPORT extern "C" __declspec(dllexport)\n',
+    '#define DLLEXPORT extern "C" __declspec(dllexport)\n\n'
+    "static std::string native_path(const char *path) {\n"
+    "\tstd::string result(path);\n"
+    "#ifndef _WIN32\n"
+    "\tstd::replace(result.begin(), result.end(), '\\\\', '/');\n"
+    "#endif\n"
+    "\treturn result;\n"
+    "}\n",
+)
+for mode in ("rb", "wb"):
+    replace(
+        dest / "socketApi.cpp",
+        f'FILE *f = fopen(filename, "{mode}");',
+        f'FILE *f = fopen(native_path(filename).c_str(), "{mode}");',
+    )

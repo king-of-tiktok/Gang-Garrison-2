@@ -26,6 +26,16 @@ GM_EXPORT GG2DLL_API GM_REAL log_message(GM_STRING message) {
 	return 0;
 }
 
+// GM code joins paths with '\' (it was written for Windows); elsewhere that is
+// an ordinary filename character, so read it as a separator.
+static std::string native_path(const char *path) {
+    std::string result(path);
+#ifndef _WIN32
+    std::replace(result.begin(), result.end(), '\\', '/');
+#endif
+    return result;
+}
+
 std::string temp_filename_return_filename;
 GG2DLL_API GM_STRING get_temp_filename(GM_STRING directory, GM_STRING prefix) {
 #ifdef _WIN32
@@ -37,7 +47,7 @@ GG2DLL_API GM_STRING get_temp_filename(GM_STRING directory, GM_STRING prefix) {
 	}
 	temp_filename_return_filename = buffer;
 #else
-	std::string pattern = std::string(directory) + "/" + prefix + "XXXXXX";
+	std::string pattern = native_path(directory) + "/" + prefix + "XXXXXX";
 	int fd = mkstemp(&pattern[0]);
 	if(fd == -1)
 		temp_filename_return_filename = "ERROR";
@@ -50,7 +60,7 @@ GG2DLL_API GM_STRING get_temp_filename(GM_STRING directory, GM_STRING prefix) {
 }
 
 int load_png_file(const char* filename, png_structp & png_ptr, png_infop & info_ptr) {
-    raii_file file(fopen(filename, "rb"));
+    raii_file file(fopen(native_path(filename).c_str(), "rb"));
 
 	if (!file.fp) {
         return -1;
@@ -69,7 +79,7 @@ int load_png_file(const char* filename, png_structp & png_ptr, png_infop & info_
 
 
 int save_png_file(const char* filename, png_structp & png_ptr, png_infop & info_ptr) {
-    raii_file file(fopen(filename, "wb"));
+    raii_file file(fopen(native_path(filename).c_str(), "wb"));
 
     if (setjmp(png_jmpbuf(png_ptr))) {
         return -1;
@@ -509,7 +519,7 @@ GG2DLL_API GM_STRING extract_PNG_leveldata(GM_STRING png_filename, GM_STRING wal
 char compute_MD5_hex_output[16*2 + 1];
 GG2DLL_API GM_STRING compute_MD5(GM_STRING filename) {
 	// open the file for binary reading
-    raii_file file(fopen(filename, "rb"));
+    raii_file file(fopen(native_path(filename).c_str(), "rb"));
 
 	if(file.fp == NULL) {
 		return ""; // error, couldn't load the file
