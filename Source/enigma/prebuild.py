@@ -291,14 +291,21 @@ def apply_source_patches(out, android):
     patches = sorted(PATCH_DIR.glob("*.patch"))
     if android:
         patches += sorted((PATCH_DIR / "android").glob("*.patch"))
-    for patch in patches:
+    def run_patch(patch, *flags):
         with patch.open("rb") as f:
-            result = subprocess.run(
-                ["patch", "-s", "-p3", "--binary", "--forward",
-                 "--no-backup-if-mismatch", "-r", "-", "-d", str(out)],
-                stdin=f,
-            )
-        if result.returncode:
+            return subprocess.run(
+                ["patch", "-s", "-p3", "--binary", "--forward", "--no-backup-if-mismatch",
+                 "-r", "-", "-d", str(out), *flags],
+                stdin=f, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ).returncode == 0
+
+    for patch in patches:
+        if run_patch(patch, "--dry-run"):
+            run_patch(patch)
+        elif run_patch(patch, "--dry-run", "--reverse"):
+            # Merged upstream: the source already has this change.
+            print(f"prebuild: {patch.name} is already in the source, skipping")
+        else:
             sys.exit(f"prebuild: {patch.name} does not apply; refresh it against Source/gg2")
 
 
@@ -345,6 +352,20 @@ def add_bench(out):
         path.write_text(first + path.read_text(encoding="utf-8") + last, encoding="utf-8")
 
 
+SELFTEST_HOOK_RE = re.compile(r"(<creationCode>if\(!game_init\(\)\)\r?\n\{\r?\n    game_end\(\);\r?\n    exit;\r?\n\}\r?\n)")
+
+
+def add_selftest(out):
+    # Self-test: selftest/*.gml, run once right after game_init (see selftest.sh).
+    tests = Path(__file__).parent / "selftest"
+    add_script_group(out, "SelfTest", {f.stem: f.read_text(encoding="utf-8") for f in sorted(tests.glob("*.gml"))})
+    room = out / "Rooms" / "Gang Garrison 2.xml"
+    text, n = SELFTEST_HOOK_RE.subn(r"\1selftest_run();\nexit;\n", room.read_text(encoding="utf-8"))
+    if n != 1:
+        sys.exit("prebuild: self-test hook not found in the first room's creation code")
+    room.write_text(text, encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -365,6 +386,7 @@ def main():
     )
     ap.add_argument("--lib-ext", default=".so", help="native library suffix (.dll on Windows)")
     ap.add_argument("--bench", action="store_true", help="add the gib benchmark (bench/*.gml)")
+    ap.add_argument("--selftest", action="store_true", help="add the self-test (selftest/*.gml)")
     ap.add_argument(
         "--native-ext",
         type=Path,
@@ -379,6 +401,9 @@ def main():
         shutil.rmtree(args.out)
     shutil.copytree(args.src, args.out)
     apply_source_patches(args.out, args.android)
+
+    if args.selftest:
+        add_selftest(args.out)  # before the rewrites, so tests use GG2's own names
 
     renames = {name: helper for name, (helper, _) in helpers.items()}
     renames.update({f: "fct_" + f for f in FAUCET})

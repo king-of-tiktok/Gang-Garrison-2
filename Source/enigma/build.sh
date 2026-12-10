@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Build GG2 with ENIGMA: prebuild rewrite -> GmkSplitter -> emake.
-# Usage: build.sh [--codegen-only] [--headless] [--android] [--debug] [--bench]
+# Usage: build.sh [--codegen-only] [--headless] [--android] [--debug] [--bench] [--selftest]
 #   --bench      add the gib benchmark (bench/); run with -dedicated -map <map>
+#   --selftest   add the self-test (selftest/); run with selftest.sh
 #   --debug      unoptimized, with ENIGMA's debug checks (default: optimized)
 # Env:
+#   GG2_SRC      GG2 source to build (default: ../gg2)
 #   GMKSPLIT     path to gmksplit.jar (default: downloaded into build-tools/)
 #   FAUCET_SRC   Faucet-Networking-Extension checkout, modern-boost branch
 #   ENIGMA_ROOT  ENIGMA with emake built, from the jaasonw/enigma-dev gg2-fixes
@@ -16,7 +18,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SRC="$HERE/../gg2"
+SRC="${GG2_SRC:-$HERE/../gg2}"
 WORK="${WORK:-$HERE/build}"
 ENIGMA_ROOT="${ENIGMA_ROOT:-/opt/enigma-dev-git}"
 GMKSPLIT="${GMKSPLIT:-$HERE/build-tools/GmkSplitter.v0.18/gmksplit.jar}"
@@ -62,6 +64,7 @@ for arg in "$@"; do
     --codegen-only) mode=(--codegen-only) ;;
     --debug) game_mode=Debug ;;
     --bench) prebuild_flags+=(--bench) ;; # gib benchmark: run with -dedicated -map <map>
+    --selftest) prebuild_flags+=(--selftest) ;;
     --headless)
       systems=(-p None -g None -a None -w None)
       prebuild_flags+=(--headless)

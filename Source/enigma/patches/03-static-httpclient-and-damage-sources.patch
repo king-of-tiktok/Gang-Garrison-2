@@ -1,7 +1,7 @@
-refactor(enigma): replace GM8-only runtime introspection
+refactor: declare the HTTP client object and damage sources statically
 diff --git a/Source/gg2/Objects/Networking/HttpClient.xml b/Source/gg2/Objects/Networking/HttpClient.xml
 new file mode 100644
-index 0000000..567a1e5
+index 00000000..567a1e55
 --- /dev/null
 +++ b/Source/gg2/Objects/Networking/HttpClient.xml
 @@ -0,0 +1,10 @@
@@ -16,7 +16,7 @@ index 0000000..567a1e5
 +  <mask/>
 +</object>
 diff --git a/Source/gg2/Objects/Networking/_resources.list.xml b/Source/gg2/Objects/Networking/_resources.list.xml
-index 5b2ae83..e941aec 100644
+index 5b2ae838..e941aec0 100644
 --- a/Source/gg2/Objects/Networking/_resources.list.xml
 +++ b/Source/gg2/Objects/Networking/_resources.list.xml
 @@ -3,4 +3,5 @@
@@ -26,7 +26,7 @@ index 5b2ae83..e941aec 100644
 +  <resource name="HttpClient" type="RESOURCE"/>
  </resources>
 diff --git a/Source/gg2/Scripts/Faucet HTTP/__http_init.gml b/Source/gg2/Scripts/Faucet HTTP/__http_init.gml
-index 06f74ee..10ad575 100644
+index 06f74eec..b7af7bee 100644
 --- a/Source/gg2/Scripts/Faucet HTTP/__http_init.gml	
 +++ b/Source/gg2/Scripts/Faucet HTTP/__http_init.gml	
 @@ -20,5 +20,6 @@
@@ -35,43 +35,11 @@ index 06f74ee..10ad575 100644
  
 -global.__HttpClient = object_add();
 -object_set_persistent(global.__HttpClient, true);
-+// HttpClient is a persistent object with no events. GG2: was object_add(),
-+// which ENIGMA can't do (objects are compiled in).
++// HttpClient is a persistent object with no events, declared in the project
++// rather than made with object_add() so ahead-of-time GML compilers can build it.
 +global.__HttpClient = HttpClient;
-diff --git a/Source/gg2/Scripts/Kill Log/createGlobalDamageSource.gml b/Source/gg2/Scripts/Kill Log/createGlobalDamageSource.gml
-index 5f24c13..930fa07 100644
---- a/Source/gg2/Scripts/Kill Log/createGlobalDamageSource.gml	
-+++ b/Source/gg2/Scripts/Kill Log/createGlobalDamageSource.gml	
-@@ -1,13 +1,14 @@
--// createGlobalDamageSource( name, sprite )
--// creates a damage source which can be used for the kill log
--// and registers it as a globalvar, so that it can be accessed directly
--// from code just like a constant.
--
--var name, sprite;
--
--name = argument0;
--sprite = argument1;
--
--execute_string("globalvar " + name + ";");
--variable_global_set(name, createDamageSource(sprite));
--
-+// PLUGINS(disabled): no runtime GML execution in ENIGMA; revisit
-+// // createGlobalDamageSource( name, sprite )
-+// // creates a damage source which can be used for the kill log
-+// // and registers it as a globalvar, so that it can be accessed directly
-+// // from code just like a constant.
-+//
-+// var name, sprite;
-+//
-+// name = argument0;
-+// sprite = argument1;
-+//
-+// execute_string("globalvar " + name + ";");
-+// variable_global_set(name, createDamageSource(sprite));
-+//
 diff --git a/Source/gg2/Scripts/Kill Log/initializeDamageSources.gml b/Source/gg2/Scripts/Kill Log/initializeDamageSources.gml
-index d4dde7c..fa3a8f7 100644
+index d4dde7c9..8b5648fc 100644
 --- a/Source/gg2/Scripts/Kill Log/initializeDamageSources.gml	
 +++ b/Source/gg2/Scripts/Kill Log/initializeDamageSources.gml	
 @@ -1,28 +1,41 @@
@@ -103,9 +71,9 @@ index d4dde7c..fa3a8f7 100644
 -createGlobalDamageSource("DAMAGE_SOURCE_FINISHED_OFF_GIB",    DeadKL);
 -createGlobalDamageSource("DAMAGE_SOURCE_BID_FAREWELL",        DeadKL);
 -createGlobalDamageSource("DAMAGE_SOURCE_GENERATOR_EXPLOSION", ExplodeKL);
-+// Declared statically: createGlobalDamageSource built these globals from strings
-+// with execute_string, which ENIGMA can't run. The order sets the IDs sent over
-+// the network, so keep it.
++// Declared statically rather than with createGlobalDamageSource, whose
++// execute_string can't run when GML is compiled ahead of time. The order sets
++// the IDs sent over the network, so keep it.
 +globalvar DAMAGE_SOURCE_NEEDLEGUN, DAMAGE_SOURCE_RIFLE, DAMAGE_SOURCE_RIFLE_CHARGED,
 +    DAMAGE_SOURCE_MINEGUN, DAMAGE_SOURCE_MINIGUN, DAMAGE_SOURCE_FLAMETHROWER,
 +    DAMAGE_SOURCE_SCATTERGUN, DAMAGE_SOURCE_SHOTGUN, DAMAGE_SOURCE_ROCKETLAUNCHER,
