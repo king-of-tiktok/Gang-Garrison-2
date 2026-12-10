@@ -1,13 +1,13 @@
-build(enigma): add prebuild and fix ENIGMA-incompatible GML
+fix: return 0 instead of undefined NAN in ds_list_turn
 diff --git a/Source/gg2/Scripts/Misc/Lists/ds_list_turn.gml b/Source/gg2/Scripts/Misc/Lists/ds_list_turn.gml
-index 725e783..c464c25 100644
+index 725e7831..eac19d84 100644
 --- a/Source/gg2/Scripts/Misc/Lists/ds_list_turn.gml
 +++ b/Source/gg2/Scripts/Misc/Lists/ds_list_turn.gml
 @@ -1,6 +1,6 @@
  // Reads the first value in a list, then moves it to the back of the list
  if(ds_list_size(argument0) < 0)
 -    return NAN;
-+    return 0; // unreachable; was NAN, which neither GM8 nor ENIGMA defines
++    return 0; // unreachable; was NAN, which GM8 doesn't define
  
  var n;
  n = ds_list_find_value(argument0, 0);

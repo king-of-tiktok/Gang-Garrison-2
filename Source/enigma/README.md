@@ -36,14 +36,13 @@ source (for example after upstream merges it) is skipped with a message.
 
 | Patch | Change | Why |
 |---|---|---|
-| `01-fix-enigma-incompatible-gml` | `ds_list_turn` returns `0` instead of `NAN` on its unreachable last line | `NAN` isn't a GM8 or ENIGMA constant. Valid GM8, sent upstream. |
+| `01-fix-enigma-incompatible-gml` | `ds_list_turn` returns `0` instead of `NAN` on its unreachable last line | `NAN` isn't a GM8 or ENIGMA constant. |
 | `02-disable-server-sent-plugins` | Plugin loading and plugin packets commented out (`PLUGINS(disabled)` markers, 26 files). The join handshake still sends an empty plugin list, so ENIGMA clients can join servers that use plugins. Plugin packets get the client kicked, as on a GM8 server without plugins. Plugin hooks called through `execute_string` (`dealDamageFunction`, `metadataFunction`, `placeEntityFunction`) are disabled. | Plugins are GML run with `execute_file`/`execute_string`. |
-| `03-static-httpclient-and-damage-sources` | `__http_init` uses a new persistent `HttpClient` object instead of `object_add()`. `initializeDamageSources` declares its `DAMAGE_SOURCE_*` globals with `globalvar` instead of `createGlobalDamageSource`, keeping the same order (it sets the network IDs). | Runtime objects and name-built globals. Valid GM8, sent upstream. |
-| `03b-disable-create-global-damage-source` | `createGlobalDamageSource` body commented out | It calls `execute_string`; ENIGMA-only, since GM8 plugins may still use it. |
+| `03-replace-gm8-only-runtime-introspection` | `__http_init` uses a new persistent `HttpClient` object instead of `object_add()`. `initializeDamageSources` declares its `DAMAGE_SOURCE_*` globals with `globalvar` instead of `createGlobalDamageSource`, keeping the same order (it sets the network IDs). `createGlobalDamageSource`'s body is commented out. | Runtime objects, name-built globals, `execute_string`. |
 | `04-replace-execute-string-actions-with-scripts` | Menu items, tab links and buttons whose action is a GML string (`menu_addedit_*`, `menu_addtablink`, `addButton`) get named scripts under `Scripts/Menus/Actions/` (149 files) | `execute_string`. |
 | `06-log-server-packets` | Logs received packet types and full-update stages through `GG2DLL_log_message` | Debugging aid. Remove before a release. |
 | `07-updater-opens-releases-page` | Clicking the developer-message popup opens the GitHub releases page instead of going to the updater room | The updater downloads the Windows zip and runs `7za.exe`. |
-| `08-deathcam-uses-view-size` | The kill cam centres and captures `view_wview`×`view_hview` instead of a fixed 800×600 | GG2 bug: wrong at 16:9, 16:10 and 2:1 in GM8 too. Sent upstream. |
+| `08-deathcam-uses-view-size` | The kill cam centres and captures `view_wview`×`view_hview` instead of a fixed 800×600 | GG2 bug: wrong at 16:9, 16:10 and 2:1 in GM8 too. |
 
 `patches/android/` (only with `--android`):
 
@@ -52,7 +51,7 @@ source (for example after upstream merges it) is skipped with a message.
 | `01-default-16x9-view` | Default in-game aspect is 16:9 | Fills a handheld screen. Players can still change it in Options. |
 | `02-gamepad-controls` | Adds `Scripts/AndroidGamepad/` and hooks it into `PlayerControl` (Begin Step input, a Draw event for the crosshair), `ClientInputstate` (aim) and `Character` End Step (sniper zoom) | Twin-stick play: buttons press GG2's bound keys, triggers fire, right stick aims. |
 
-Patches `01`, `03` and `08` are valid GM8 and are on GG2 branch
+Patches `01` and `08` fix GM8 bugs too and are on GG2 branch
 `gm8-portability-fixes` for upstream. Once merged, they skip themselves here
 and can be deleted.
 
